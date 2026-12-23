@@ -144,3 +144,86 @@ def test_logout_ends_session(client):
 
     assert logout_response.status_code == 200
     assert profile_response.status_code == 401
+
+
+def create_student_for_password_reset(client):
+    return client.post("/api/students/register", json={
+        "student_id": "ASTU100",
+        "full_name": "Test Student",
+        "email": "reset@example.com",
+        "password": "OldPassword123"
+    })
+
+
+def test_password_reset_successful(client):
+    create_student_for_password_reset(client)
+
+    response = client.post("/api/auth/request-password-reset", json={
+        "student_id": "ASTU100"
+    })
+    assert response.status_code == 200
+    token = response.get_json()["reset_token"]
+
+    reset = client.post("/api/auth/reset-password", json={
+        "student_id": "ASTU100",
+        "token": token,
+        "new_password": "NewPassword123"
+    })
+    assert reset.status_code == 200
+
+    login = client.post("/api/auth/login", json={
+        "student_id": "ASTU100",
+        "password": "NewPassword123"
+    })
+    assert login.status_code == 200
+
+
+def test_invalid_reset_token_rejected(client):
+    create_student_for_password_reset(client)
+
+    response = client.post("/api/auth/reset-password", json={
+        "student_id": "ASTU100",
+        "token": "invalid-token",
+        "new_password": "NewPassword123"
+    })
+    assert response.status_code == 400
+
+
+def test_reset_token_cannot_be_reused(client):
+    create_student_for_password_reset(client)
+
+    response = client.post("/api/auth/request-password-reset", json={
+        "student_id": "ASTU100"
+    })
+    token = response.get_json()["reset_token"]
+
+    first = client.post("/api/auth/reset-password", json={
+        "student_id": "ASTU100",
+        "token": token,
+        "new_password": "NewPassword123"
+    })
+    second = client.post("/api/auth/reset-password", json={
+        "student_id": "ASTU100",
+        "token": token,
+        "new_password": "AnotherPassword123"
+    })
+
+    assert first.status_code == 200
+    assert second.status_code == 400
+
+
+def test_short_reset_password_rejected(client):
+    create_student_for_password_reset(client)
+
+    response = client.post("/api/auth/request-password-reset", json={
+        "student_id": "ASTU100"
+    })
+    token = response.get_json()["reset_token"]
+
+    reset = client.post("/api/auth/reset-password", json={
+        "student_id": "ASTU100",
+        "token": token,
+        "new_password": "short"
+    })
+    assert reset.status_code == 400
+
