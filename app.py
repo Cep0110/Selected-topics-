@@ -1,11 +1,12 @@
 import os
 import re
+import secrets
 import sqlite3
 
-from flask import Flask, jsonify, request
-from werkzeug.security import generate_password_hash
+from flask import Flask, jsonify, request, session
+from werkzeug.security import generate_password_hash, check_password_hash
 
-from database import init_db, close_db
+from database import init_db, close_db, get_db
 
 
 def create_app(test_config=None):
@@ -14,7 +15,11 @@ def create_app(test_config=None):
     os.makedirs(app.instance_path, exist_ok=True)
 
     app.config.from_mapping(
-        DATABASE=os.path.join(app.instance_path, "students.db")
+        DATABASE=os.path.join(app.instance_path, "students.db"),
+        SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=False
     )
 
     if test_config:
@@ -56,11 +61,11 @@ def create_app(test_config=None):
             return jsonify({"error": "Enter a valid email address"}), 400
 
         if len(password) < 8:
-            return jsonify({"error": "Password must contain at least 8 characters"}), 400
+            return jsonify({
+                "error": "Password must contain at least 8 characters"
+            }), 400
 
         password_hash = generate_password_hash(password)
-
-        from database import get_db
         db = get_db()
 
         try:
@@ -88,6 +93,85 @@ def create_app(test_config=None):
                 "email": email
             }
         }), 201
+
+    @app.post("/api/auth/login")
+    def login():
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({"error": "A JSON request body is required"}), 400
+
+        student_id = data.get("student_id")
+        password = data.get("password")
+
+        if not isinstance(student_id, str) or not isinstance(password, str):
+            return jsonify({"error": "Student ID and password are required"}), 400
+
+        student_id = student_id.strip()
+
+        if not student_id or not password:
+            return jsonify({"error": "Student ID and password are required"}), 400
+
+        db = get_db()
+
+        student = db.execute(
+            """
+            SELECT id, student_id, full_name, email, password_hash
+            FROM students
+            WHERE student_id = ?
+            """,
+            (student_id,)
+        ).fetchone()
+
+        if student is None or not check_password_hash(
+            student["password_hash"], password
+        ):
+            return jsonify({"error": "Invalid student ID or password"}), 401
+
+        session.clear()
+        session["student_id"] = student["student_id"]
+
+        return jsonify({
+            "message": "Login successful",
+            "student": {
+                "student_id": student["student_id"],
+                "full_name": student["full_name"],
+                "email": student["email"]
+            }
+        }), 200
+
+    @app.get("/api/auth/me")
+    def current_student():
+        student_id = session.get("student_id")
+
+        if not student_id:
+            return jsonify({"error": "Authentication required"}), 401
+
+        student = get_db().execute(
+            """
+            SELECT student_id, full_name, email
+            FROM students
+            WHERE student_id = ?
+            """,
+            (student_id,)
+        ).fetchone()
+
+        if student is None:
+            session.clear()
+            return jsonify({"error": "Student account not found"}), 401
+
+        return jsonify({
+            "student": {
+                "student_id": student["student_id"],
+                "full_name": student["full_name"],
+                "email": student["email"]
+            }
+        }), 200
+
+    @app.post("/api/auth/logout")
+    def logout():
+        session.clear()
+        return jsonify({"message": "Logout successful"}), 200
 
     return app
 
