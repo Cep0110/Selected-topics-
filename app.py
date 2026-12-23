@@ -53,11 +53,25 @@ def create_app(test_config=None):
             return jsonify({"error": "All fields must be provided as text"}), 400
 
         student_id = student_id.strip()
-        full_name = full_name.strip()
+        full_name = " ".join(full_name.split())
         email = email.strip().lower()
 
         if not student_id or not full_name or not email or not password:
             return jsonify({"error": "All fields are required"}), 400
+
+        if not re.fullmatch(r"[A-Za-z0-9-]{3,20}", student_id):
+            return jsonify({
+                "error": "Student ID must be 3-20 characters and contain only letters, numbers, or hyphens"
+            }), 400
+
+        if (
+            len(full_name) < 2
+            or len(full_name) > 100
+            or not re.fullmatch(r"[^\W\d_]+(?:[ '-][^\W\d_]+)*", full_name)
+        ):
+            return jsonify({
+                "error": "Enter a valid full name (2-100 characters)"
+            }), 400
 
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             return jsonify({"error": "Enter a valid email address"}), 400
