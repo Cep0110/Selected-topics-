@@ -68,3 +68,79 @@ def test_invalid_email_rejected(client):
     response = client.post("/api/students/register", json=data)
 
     assert response.status_code == 400
+
+
+def test_successful_login(client):
+    client.post("/api/students/register", json=student_data())
+
+    response = client.post(
+        "/api/auth/login",
+        json={
+            "student_id": "ASTU001",
+            "password": "SecurePass123"
+        }
+    )
+
+    assert response.status_code == 200
+    assert response.json["message"] == "Login successful"
+
+
+def test_incorrect_password_rejected(client):
+    client.post("/api/students/register", json=student_data())
+
+    response = client.post(
+        "/api/auth/login",
+        json={
+            "student_id": "ASTU001",
+            "password": "WrongPassword"
+        }
+    )
+
+    assert response.status_code == 401
+
+
+def test_unknown_student_rejected(client):
+    response = client.post(
+        "/api/auth/login",
+        json={
+            "student_id": "UNKNOWN001",
+            "password": "SecurePass123"
+        }
+    )
+
+    assert response.status_code == 401
+
+
+def test_authenticated_student_session(client):
+    client.post("/api/students/register", json=student_data())
+
+    client.post(
+        "/api/auth/login",
+        json={
+            "student_id": "ASTU001",
+            "password": "SecurePass123"
+        }
+    )
+
+    response = client.get("/api/auth/me")
+
+    assert response.status_code == 200
+    assert response.json["student"]["student_id"] == "ASTU001"
+
+
+def test_logout_ends_session(client):
+    client.post("/api/students/register", json=student_data())
+
+    client.post(
+        "/api/auth/login",
+        json={
+            "student_id": "ASTU001",
+            "password": "SecurePass123"
+        }
+    )
+
+    logout_response = client.post("/api/auth/logout")
+    profile_response = client.get("/api/auth/me")
+
+    assert logout_response.status_code == 200
+    assert profile_response.status_code == 401
