@@ -1,6 +1,8 @@
 import os
 import re
 import secrets
+import hashlib
+from datetime import datetime, timedelta, timezone
 import sqlite3
 
 from flask import Flask, jsonify, request, session
@@ -172,6 +174,110 @@ def create_app(test_config=None):
     def logout():
         session.clear()
         return jsonify({"message": "Logout successful"}), 200
+
+
+    @app.post("/api/auth/request-password-reset")
+    def request_password_reset():
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid request"}), 400
+
+        student_id = data.get("student_id")
+        if not isinstance(student_id, str) or not student_id.strip():
+            return jsonify({"error": "Student ID is required"}), 400
+
+        student_id = student_id.strip()
+        db = get_db()
+
+        student = db.execute(
+            "SELECT student_id FROM students WHERE student_id = ?",
+            (student_id,)
+        ).fetchone()
+
+        response = {
+            "message": "If the account exists, a reset token has been generated."
+        }
+
+        if student:
+            token = secrets.token_urlsafe(32)
+            token_hash = hashlib.sha256(token.encode()).hexdigest()
+            expires_at = (
+                datetime.now(timezone.utc) + timedelta(minutes=15)
+            ).isoformat()
+
+            db.execute("""
+                INSERT INTO password_reset_tokens
+                (token_hash, student_id, expires_at)
+                VALUES (?, ?, ?)
+            """, (token_hash, student_id, expires_at))
+            db.commit()
+
+            # Development demonstration only.
+            # Production systems should deliver this token by verified email.
+            response["reset_token"] = token
+
+        return jsonify(response), 200
+
+    @app.post("/api/auth/reset-password")
+    def reset_password():
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid request"}), 400
+
+        student_id = data.get("student_id")
+        token = data.get("token")
+        new_password = data.get("new_password")
+
+        if not all(
+            isinstance(value, str) and value.strip()
+            for value in (student_id, token, new_password)
+        ):
+            return jsonify({"error": "All fields are required"}), 400
+
+        if len(new_password) < 8:
+            return jsonify({
+                "error": "Password must be at least 8 characters"
+            }), 400
+
+        student_id = student_id.strip()
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        now = datetime.now(timezone.utc).isoformat()
+        db = get_db()
+
+        reset_record = db.execute("""
+            SELECT token_hash
+            FROM password_reset_tokens
+            WHERE token_hash = ?
+              AND student_id = ?
+              AND expires_at > ?
+              AND used = 0
+        """, (token_hash, student_id, now)).fetchone()
+
+        if not reset_record:
+            return jsonify({
+                "error": "Invalid, expired, or already-used reset token"
+            }), 400
+
+        password_hash = generate_password_hash(new_password)
+
+        db.execute("""
+            UPDATE students
+            SET password_hash = ?
+            WHERE student_id = ?
+        """, (password_hash, student_id))
+
+        db.execute("""
+            UPDATE password_reset_tokens
+            SET used = 1
+            WHERE token_hash = ?
+        """, (token_hash,))
+
+        db.commit()
+
+        return jsonify({"message": "Password reset successfully"}), 200
+
 
     return app
 
