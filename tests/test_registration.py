@@ -227,3 +227,51 @@ def test_short_reset_password_rejected(client):
     })
     assert reset.status_code == 400
 
+
+
+def test_invalid_student_id_rejected(client):
+    data = student_data()
+    data["student_id"] = "A!"
+
+    response = client.post("/api/students/register", json=data)
+
+    assert response.status_code == 400
+    assert "Student ID" in response.json["error"]
+
+
+def test_student_id_too_long_rejected(client):
+    data = student_data()
+    data["student_id"] = "A" * 21
+
+    response = client.post("/api/students/register", json=data)
+
+    assert response.status_code == 400
+
+
+def test_invalid_full_name_rejected(client):
+    data = student_data()
+    data["full_name"] = "Abebe123"
+
+    response = client.post("/api/students/register", json=data)
+
+    assert response.status_code == 400
+
+
+def test_full_name_with_hyphen_and_apostrophe_accepted(client):
+    data = student_data()
+    data["student_id"] = "ASTU002"
+    data["full_name"] = "Abebe O'Neil-Kebede"
+
+    response = client.post("/api/students/register", json=data)
+
+    assert response.status_code == 201
+
+
+def test_extra_spaces_in_full_name_normalized(client):
+    data = student_data()
+    data["full_name"] = "  Abebe    Kebede  "
+
+    response = client.post("/api/students/register", json=data)
+
+    assert response.status_code == 201
+    assert response.json["student"]["full_name"] == "Abebe Kebede"
