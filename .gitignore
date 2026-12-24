@@ -1,5 +1,28 @@
-.venv/
+# Python
 __pycache__/
-.pytest_cache/
 *.py[cod]
-instance/*.db
+.venv/
+venv/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Databases and private keys
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Generated output
+crypto/demo_output/
+
+# Operating system
+.DS_Store
+Thumbs.db
