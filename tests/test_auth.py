@@ -284,7 +284,17 @@ class TestIDOR(Base):
         self.assertEqual(self.c.get(f"/api/record/{self._record_id('student01')}", headers=self.h("student02")).status_code, 403)
 
     def test_missing_record_404(self):
-        self.assertEqual(self.c.get("/api/record/999", headers=self.h("student01")).status_code, 404)
+        with self.app.app_context():
+            from auth.database import get_db
+            missing_id = get_db().execute(
+                "SELECT COALESCE(MAX(id), 0) + 1 FROM student_grades"
+            ).fetchone()[0]
+
+        response = self.c.get(
+            f"/api/record/{missing_id}",
+            headers=self.h("student01")
+        )
+        self.assertEqual(response.status_code, 404)
 
     def test_admin_and_course_lecturer_allowed(self):
         self.assertEqual(self.c.get("/api/record/3", headers=self.h("admin1")).status_code, 200)
