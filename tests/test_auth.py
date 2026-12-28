@@ -206,6 +206,14 @@ class TestRBAC(Base):
         self.assertTrue(response.get_json().get("mfa_enrollment_required"))
         self.assertNotIn("access_token", response.get_json())
 
+    def test_lecturer_login_requires_mfa_enrollment_before_token(self):
+        response = self.c.post("/api/auth/login", json={
+            "username": "lecturer1", "password": PW["lecturer1"]})
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(response.get_json().get("mfa_enrollment_required"))
+        self.assertEqual(response.get_json().get("role"), "Lecturer")
+        self.assertNotIn("access_token", response.get_json())
+
     def test_active_staff_mfa_cannot_be_reset_by_password_only(self):
         self.login("admin1")  # helper enrolls and verifies mandatory TOTP
         response = self.c.post("/api/auth/mfa/enroll/setup", json={
