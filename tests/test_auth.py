@@ -213,6 +213,42 @@ class TestLoginAndJWT(Base):
                  for _ in range(5)]
         self.assertEqual(codes[-1], 429)
 
+    def test_mfa_enrollment_routes_are_rate_limited(self):
+        self.app.config.update(RATELIMIT_ENABLED=True, LOGIN_LIMIT=(2, 60))
+        codes = [
+            self.c.post(
+                "/api/auth/mfa/enroll/setup",
+                json={"username": "x", "password": "y"},
+            ).status_code
+            for _ in range(4)
+        ]
+        self.assertEqual(codes[-1], 429)
+
+    def test_oversized_payload_is_rejected(self):
+        response = self.c.post(
+            "/api/auth/login",
+            data='{"username":"' + ("x" * (16 * 1024)) + '"}',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.get_json(), {"error": "Payload too large"})
+
+    def test_login_rejects_non_object_json_body(self):
+        response = self.c.post(
+            "/api/auth/login",
+            json=["admin1", "password"],
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.get_json(), {"error": "Invalid credentials"})
+
+    def test_malformed_json_login_is_rejected_as_invalid_credentials(self):
+        response = self.c.post(
+            "/api/auth/login",
+            data='{"username":',
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 401)
+
     def test_security_headers(self):
         r = self.c.get("/api/profile")
         self.assertEqual(r.headers["X-Content-Type-Options"], "nosniff")
