@@ -87,6 +87,57 @@ class TestLoginAndJWT(Base):
         r = self.c.get("/api/profile", headers={"Authorization": "Bearer " + t})
         self.assertEqual(r.status_code, 401)
 
+    def test_wrong_signing_secret_rejected(self):
+        now = int(time.time())
+        secret = "A" * 32
+        token = jwt.encode({
+            "sub": "1", "role": "Admin", "iss": "student-portal",
+            "aud": "student-portal-api", "iat": now,
+            "exp": now + 600, "jti": "wrong-secret"
+        }, secret, algorithm="HS256")
+        r = self.c.get("/api/profile", headers={"Authorization": "Bearer " + token})
+        self.assertEqual(r.status_code, 401)
+
+    def test_missing_required_claim_rejected(self):
+        secret = self.app.config["JWT_SECRET"]
+        now = int(time.time())
+        token = jwt.encode({
+            "sub": "1", "role": "Admin", "iss": "student-portal",
+            "aud": "student-portal-api", "iat": now, "exp": now + 600
+        }, secret, algorithm="HS256")
+        r = self.c.get("/api/profile", headers={"Authorization": "Bearer " + token})
+        self.assertEqual(r.status_code, 401)
+
+    def test_wrong_issuer_or_audience_rejected(self):
+        secret = self.app.config["JWT_SECRET"]
+        now = int(time.time())
+        for context in (
+            {"iss": "other-issuer", "aud": "student-portal-api"},
+            {"iss": "student-portal", "aud": "other-audience"},
+        ):
+            with self.subTest(context=context):
+                token = jwt.encode({
+                    "sub": "1", "role": "Admin", "iat": now,
+                    "exp": now + 600, "jti": "wrong-context",
+                    **context
+                }, secret, algorithm="HS256")
+                r = self.c.get("/api/profile", headers={"Authorization": "Bearer " + token})
+                self.assertEqual(r.status_code, 401)
+
+    def test_forged_admin_role_claim_does_not_elevate_student(self):
+        h = self.h("student01")
+        original = h["Authorization"].split(" ", 1)[1]
+        claims = decode_token(self.app.config["JWT_SECRET"], original)
+        now = int(time.time())
+        forged = jwt.encode({
+            "sub": str(claims["sub"]), "role": "Admin",
+            "iss": "student-portal", "aud": "student-portal-api",
+            "iat": now, "exp": now + 600, "jti": claims["jti"]
+        }, self.app.config["JWT_SECRET"], algorithm="HS256")
+        r = self.c.get("/api/admin/students",
+                       headers={"Authorization": "Bearer " + forged})
+        self.assertEqual(r.status_code, 403)
+
     def test_tampered_signature_rejected(self):
         t = self.login("student01").get_json()["access_token"]
         r = self.c.get("/api/profile", headers={"Authorization": "Bearer " + t[:-3] + "AAA"})
