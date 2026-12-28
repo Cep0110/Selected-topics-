@@ -250,6 +250,42 @@ class TestMFA(Base):
 
 
 class TestRBAC(Base):
+    def test_student_only_endpoints_reject_staff(self):
+        for user in ("lecturer1", "admin1"):
+            headers = self.h(user)
+            for path in ("/api/grades/me", "/api/registrations/me", "/api/tuition"):
+                with self.subTest(user=user, path=path):
+                    response = self.c.get(path, headers=headers)
+                    self.assertEqual(response.status_code, 403)
+
+    def test_student_cannot_access_profile_academic_edit_fields(self):
+        response = self.c.put("/api/profile", headers=self.h("student01"),
+                              json={"role": "Admin"})
+        self.assertEqual(response.status_code, 400)
+
+    def test_admin_only_endpoints_reject_students_and_lecturers(self):
+        for user in ("student01", "lecturer1"):
+            headers = self.h(user)
+            for path in (
+                "/api/admin/students",
+                "/api/admin/lecturers",
+                "/api/admin/audit-logs",
+            ):
+                with self.subTest(user=user, path=path):
+                    response = self.c.get(path, headers=headers)
+                    self.assertEqual(response.status_code, 403)
+
+    def test_database_role_change_takes_effect_before_next_request(self):
+        headers = self.h("admin1")
+        with self.app.app_context():
+            from auth.database import get_db
+            get_db().execute(
+                "UPDATE users_auth SET role='Student' WHERE username='admin1'"
+            )
+            get_db().commit()
+        response = self.c.get("/api/admin/students", headers=headers)
+        self.assertEqual(response.status_code, 403)
+
     def test_staff_login_requires_mfa_enrollment_before_token(self):
         response = self.c.post("/api/auth/login", json={
             "username": "admin1", "password": PW["admin1"]})
