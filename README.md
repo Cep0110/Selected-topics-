@@ -181,6 +181,14 @@ Edit `.env` and replace all example values with appropriate local development va
 Keep `.env` private. Never commit it to GitHub.
 
 Start the Flask application using the project's configured Flask startup command.
+From the project root:
+
+```powershell
+python -m auth.database --seed
+python -m auth.app
+```
+
+The API will listen on `http://127.0.0.1:5000`.
 
 ### Frontend Setup
 
@@ -219,13 +227,23 @@ Never upload `.env`, private keys, certificates containing private keys, or data
 
 ## 7. Testing
 
-Run the Python test suite from the project root:
+Run the complete Python security test suite from the project root:
 
 ```powershell
-python -m pytest
+python -m unittest discover -s tests -t . -v
 ```
 
-The test files cover authentication and cryptographic functionality.
+The test suite covers authentication, JWT validation, TOTP MFA, RBAC, IDOR protection,
+API validation, rate limiting, audit logging, AES-256-GCM, Argon2id, ECDSA signatures,
+and TLS 1.3 configuration.
+
+Run the frontend production build:
+
+```powershell
+cd frontend
+npm ci
+npm run build
+```
 
 The repository also includes:
 
