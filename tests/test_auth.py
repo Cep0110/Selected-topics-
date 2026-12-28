@@ -363,6 +363,30 @@ class TestProfileAndSession(Base):
 
 
 class TestIDOR(Base):
+    def test_student_can_view_only_their_own_grade_list(self):
+        headers = self.h("student01")
+        response = self.c.get("/api/grades/me", headers=headers)
+        self.assertEqual(response.status_code, 200)
+        grades = response.get_json()
+        self.assertTrue(grades)
+        with self.app.app_context():
+            from auth.database import get_db
+            student = get_db().execute(
+                "SELECT id FROM users_auth WHERE username='student01'"
+            ).fetchone()
+            grade_ids = get_db().execute(
+                "SELECT id FROM student_grades WHERE student_id=?",
+                (student["id"],),
+            ).fetchall()
+        expected_ids = {row["id"] for row in grade_ids}
+        self.assertEqual({grade["id"] for grade in grades}, expected_ids)
+
+    def test_grade_list_rejects_staff_accounts(self):
+        for username in ("lecturer1", "admin1"):
+            with self.subTest(username=username):
+                response = self.c.get("/api/grades/me", headers=self.h(username))
+                self.assertEqual(response.status_code, 403)
+
     def _record_id(self, username):
         with self.app.app_context():
             from auth.database import get_db
