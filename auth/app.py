@@ -126,6 +126,7 @@ def create_app(test_config: dict = None) -> Flask:
                          (g.claims["jti"], int(g.claims["exp"])))
         get_db().execute("DELETE FROM user_sessions WHERE jti=?", (g.claims["jti"],))
         get_db().commit()
+        audit(get_db(), "logout", "success", g.user["id"], g.user["username"])
         return jsonify({"message": "logged out"})
 
     @app.post("/api/auth/mfa/enroll/setup")
