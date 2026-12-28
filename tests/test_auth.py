@@ -376,6 +376,66 @@ class TestRBAC(Base):
         self.assertTrue(any(l["action"] == "rbac_denied" for l in logs))
 
 
+class TestSecurityAuditLogging(Base):
+    def test_login_success_and_failure_are_audited(self):
+        self.c.post("/api/auth/login", json={
+            "username": "student01",
+            "password": "wrong-password",
+        })
+        success = self.login("student01")
+        self.assertEqual(success.status_code, 200)
+
+        logs = self.c.get(
+            "/api/admin/audit-logs",
+            headers=self.h("admin1"),
+        ).get_json()
+        self.assertTrue(any(
+            log["action"] == "login"
+            and log["outcome"] == "failed"
+            and log["username"] == "student01"
+            for log in logs
+        ))
+        self.assertTrue(any(
+            log["action"] == "login"
+            and log["outcome"] == "success"
+            and log["username"] == "student01"
+            for log in logs
+        ))
+
+    def test_logout_is_audited(self):
+        headers = self.h("student01")
+        response = self.c.post("/api/auth/logout", headers=headers)
+        self.assertEqual(response.status_code, 200)
+
+        logs = self.c.get(
+            "/api/admin/audit-logs",
+            headers=self.h("admin1"),
+        ).get_json()
+        self.assertTrue(any(
+            log["action"] == "logout"
+            and log["outcome"] == "success"
+            and log["username"] == "student01"
+            for log in logs
+        ))
+
+    def test_audit_records_include_timestamp_ip_and_action_fields(self):
+        self.login("student01")
+        logs = self.c.get(
+            "/api/admin/audit-logs",
+            headers=self.h("admin1"),
+        ).get_json()
+        self.assertTrue(logs)
+        for key in ("ts", "action", "outcome", "ip", "detail"):
+            self.assertIn(key, logs[0])
+
+    def test_students_cannot_read_audit_logs(self):
+        response = self.c.get(
+            "/api/admin/audit-logs",
+            headers=self.h("student01"),
+        )
+        self.assertEqual(response.status_code, 403)
+
+
 class TestProfileAndSession(Base):
     def test_student_can_edit_personal_details_only(self):
         headers = self.h("student01")
