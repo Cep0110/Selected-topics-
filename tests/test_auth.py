@@ -399,8 +399,36 @@ class TestIDOR(Base):
 
     def test_other_students_record_403(self):
         other_id = self._record_id("student02")
-        self.assertEqual(self.c.get(f"/api/record/{other_id}", headers=self.h("student01")).status_code, 403)
-        self.assertEqual(self.c.get(f"/api/record/{self._record_id('student01')}", headers=self.h("student02")).status_code, 403)
+        response = self.c.get(
+            f"/api/record/{other_id}",
+            headers=self.h("student01"),
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("student_id", response.get_json())
+        self.assertNotIn("grade", response.get_json())
+        self.assertEqual(
+            self.c.get(
+                f"/api/record/{self._record_id('student01')}",
+                headers=self.h("student02"),
+            ).status_code,
+            403,
+        )
+
+    def test_idor_denial_is_audited(self):
+        other_id = self._record_id("student02")
+        self.c.get(
+            f"/api/record/{other_id}",
+            headers=self.h("student01"),
+        )
+        logs = self.c.get(
+            "/api/admin/audit-logs",
+            headers=self.h("admin1"),
+        ).get_json()
+        self.assertTrue(any(
+            log["action"] == "idor_blocked"
+            and log["outcome"] == "denied"
+            for log in logs
+        ))
 
     def test_missing_record_404(self):
         with self.app.app_context():
