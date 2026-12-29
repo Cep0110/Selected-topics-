@@ -84,8 +84,26 @@ jobs:
             throw "Expected Git Bash at $expected, but runner resolved $resolved."
           }
 
+      - name: Install and verify unzip for SonarScanner
+        shell: pwsh
+        run: |
+          $chocoBin = Join-Path $env:ProgramData 'chocolatey\bin'
+          $env:Path = "$chocoBin;$env:Path"
+          if (-not (Get-Command unzip.exe -ErrorAction SilentlyContinue)) {
+            if (-not (Get-Command choco.exe -ErrorAction SilentlyContinue)) {
+              throw 'SonarScanner requires unzip.exe. Install Chocolatey or add unzip.exe to the runner PATH.'
+            }
+            choco install unzip --yes --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              throw "Chocolatey could not install unzip (exit code $LASTEXITCODE)."
+            }
+          }
+          $unzip = (Get-Command unzip.exe -ErrorAction Stop).Source
+          Write-Host "Resolved unzip.exe: $unzip"
+          Add-Content -Path $env:GITHUB_PATH -Value (Split-Path $unzip -Parent)
+
       - name: SAST - SonarQube Community Edition
-        uses: SonarSource/sonarqube-scan-action@v5
+        uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_HOST_URL: http://localhost:9000
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
