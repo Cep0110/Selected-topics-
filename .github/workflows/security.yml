@@ -84,16 +84,53 @@ jobs:
             throw "Expected Git Bash at $expected, but runner resolved $resolved."
           }
 
-      - name: Verify Git for Windows unzip
+      - name: Provide unzip command for SonarScanner
         shell: pwsh
         run: |
-          $gitUsrBin = Join-Path $env:ProgramFiles 'Git\usr\bin'
-          $unzip = Join-Path $gitUsrBin 'unzip.exe'
-          if (-not (Test-Path $unzip)) {
-            throw "Git for Windows unzip was not found at $unzip. Repair or reinstall Git for Windows with Unix tools."
+          $shimDirectory = Join-Path $env:RUNNER_TEMP 'sonar-tools'
+          New-Item -ItemType Directory -Path $shimDirectory -Force | Out-Null
+          $unzip = Join-Path $shimDirectory 'unzip'
+          @'
+          #!/usr/bin/env python
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          args = sys.argv[1:]
+          destination = Path.cwd()
+          archive = None
+          i = 0
+          while i < len(args):
+              arg = args[i]
+              if arg in ("-q", "-o"):
+                  i += 1
+              elif arg == "-d":
+                  if i + 1 >= len(args):
+                      raise SystemExit("unzip: -d requires a destination")
+                  destination = Path(args[i + 1])
+                  i += 2
+              elif arg.startswith("-"):
+                  raise SystemExit(f"unzip: unsupported option {arg}")
+              else:
+                  archive = Path(arg)
+                  i += 1
+
+          if archive is None:
+              raise SystemExit("unzip: archive file is required")
+          with zipfile.ZipFile(archive) as source:
+              source.extractall(destination)
+          '@ | Set-Content -Path $unzip -Encoding ascii
+          $gitBash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
+          $unixShimPath = (& $gitBash -c "cygpath -u '$unzip'").Trim()
+          if (-not $unixShimPath) {
+            throw 'Could not convert the SonarScanner unzip shim path for Git Bash.'
           }
-          Add-Content -Path $env:GITHUB_PATH -Value $gitUsrBin
-          Write-Host "Git for Windows unzip added to PATH: $unzip"
+          & $gitBash -c "chmod +x '$unixShimPath'"
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not mark the SonarScanner unzip shim executable.'
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $shimDirectory
+          Write-Host "Python ZIP extraction shim added to PATH: $unzip"
 
       - name: SAST - SonarQube Community Edition
         uses: SonarSource/sonarqube-scan-action@v6
