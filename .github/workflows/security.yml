@@ -63,80 +63,25 @@ jobs:
           $response = Invoke-WebRequest -Uri 'http://localhost:9000/api/system/status' -UseBasicParsing -TimeoutSec 10
           if ($response.StatusCode -ne 200) { throw 'SonarQube is not reachable at localhost:9000.' }
 
-      - name: Prefer Git for Windows Bash
-        shell: pwsh
-        run: |
-          $gitBashDirectory = Join-Path $env:ProgramFiles 'Git\bin'
-          $gitBash = Join-Path $gitBashDirectory 'bash.exe'
-          if (-not (Test-Path $gitBash)) {
-            throw "Git Bash was not found at $gitBash. Install Git for Windows on the self-hosted runner."
-          }
-          Add-Content -Path $env:GITHUB_PATH -Value $gitBashDirectory
-          "Git Bash added to PATH for subsequent workflow steps: $gitBash"
-
-      - name: Verify Git Bash resolution
-        shell: pwsh
-        run: |
-          $expected = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
-          $resolved = (Get-Command bash.exe -ErrorAction Stop).Source
-          Write-Host "Resolved bash.exe: $resolved"
-          if ($resolved -ne $expected) {
-            throw "Expected Git Bash at $expected, but runner resolved $resolved."
-          }
-
-      - name: Provide unzip command for SonarScanner
-        shell: pwsh
-        run: |
-          $shimDirectory = Join-Path $env:RUNNER_TEMP 'sonar-tools'
-          New-Item -ItemType Directory -Path $shimDirectory -Force | Out-Null
-          $unzip = Join-Path $shimDirectory 'unzip'
-          @'
-          #!/usr/bin/env python
-          import sys
-          import zipfile
-          from pathlib import Path
-
-          args = sys.argv[1:]
-          destination = Path.cwd()
-          archive = None
-          i = 0
-          while i < len(args):
-              arg = args[i]
-              if arg in ("-q", "-o"):
-                  i += 1
-              elif arg == "-d":
-                  if i + 1 >= len(args):
-                      raise SystemExit("unzip: -d requires a destination")
-                  destination = Path(args[i + 1])
-                  i += 2
-              elif arg.startswith("-"):
-                  raise SystemExit(f"unzip: unsupported option {arg}")
-              else:
-                  archive = Path(arg)
-                  i += 1
-
-          if archive is None:
-              raise SystemExit("unzip: archive file is required")
-          with zipfile.ZipFile(archive) as source:
-              source.extractall(destination)
-          '@ | Set-Content -Path $unzip -Encoding ascii
-          $gitBash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
-          $unixShimPath = (& $gitBash -c "cygpath -u '$unzip'").Trim()
-          if (-not $unixShimPath) {
-            throw 'Could not convert the SonarScanner unzip shim path for Git Bash.'
-          }
-          & $gitBash -c "chmod +x '$unixShimPath'"
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Could not mark the SonarScanner unzip shim executable.'
-          }
-          Add-Content -Path $env:GITHUB_PATH -Value $shimDirectory
-          Write-Host "Python ZIP extraction shim added to PATH: $unzip"
-
       - name: SAST - SonarQube Community Edition
-        uses: SonarSource/sonarqube-scan-action@v6
+        shell: pwsh
         env:
-          SONAR_HOST_URL: http://localhost:9000
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          $scannerImage = 'sonarsource/sonar-scanner-cli:12.5.0.4351_8.5.0'
+          docker pull $scannerImage
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not pull SonarScanner image $scannerImage."
+          }
+          docker run --rm --add-host=host.docker.internal:host-gateway `
+            -e SONAR_HOST_URL=http://host.docker.internal:9000 `
+            -e SONAR_TOKEN `
+            -v "${{ github.workspace }}:/usr/src" `
+            -w /usr/src `
+            $scannerImage
+          if ($LASTEXITCODE -ne 0) {
+            throw "SonarScanner container failed with exit code $LASTEXITCODE."
+          }
 
       - name: Install frontend dependencies
         working-directory: frontend
