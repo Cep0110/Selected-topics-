@@ -1,9 +1,9 @@
 # Run from the repository root after installing requirements.
 # Creates persistent local demo secrets once, then loads them into this PowerShell process.
 if (!(Test-Path .env)) {
-    $dataKey = py -c "import os,base64; print(base64.b64encode(os.urandom(32)).decode())"
-    $jwtSecret = py -c "import secrets; print(secrets.token_urlsafe(48))"
-    if (!(Test-Path signing_key.pem)) { py crypto/generate_signing_key.py }
+    $dataKey = python -c "import os,base64; print(base64.b64encode(os.urandom(32)).decode())"
+    $jwtSecret = python -c "import secrets; print(secrets.token_urlsafe(48))"
+    if (!(Test-Path signing_key.pem)) { python crypto/generate_signing_key.py }
     @(
         "DATA_KEY_B64=$dataKey",
         "JWT_SECRET=$jwtSecret",
