@@ -95,7 +95,7 @@ jobs:
         shell: pwsh
         run: |
           .\scripts\load_dev_env.ps1
-          py -m auth.database --seed
+          python -m auth.database --seed
 
       - name: Start Flask API for DAST
         shell: pwsh
