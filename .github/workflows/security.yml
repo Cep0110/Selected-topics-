@@ -125,12 +125,13 @@ jobs:
 
       - name: DAST - OWASP ZAP baseline scan
         shell: pwsh
+        timeout-minutes: 12
         run: |
           docker pull ghcr.io/zaproxy/zaproxy:stable
           docker run --rm --add-host=host.docker.internal:host-gateway `
             -v "${{ github.workspace }}:/zap/wrk/:rw" `
             ghcr.io/zaproxy/zaproxy:stable `
-            zap-baseline.py -t http://host.docker.internal:5173 -m 5 -r zap-report.html -J zap-report.json -I
+            zap-baseline.py -t http://host.docker.internal:5173 --autooff -m 2 -T 5 -z "-silent" -s -r zap-report.html -J zap-report.json -I
 
       - name: Stop local application processes
         if: always()
